@@ -1,0 +1,65 @@
+name: Build APK from ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repo
+        uses: actions/checkout@v4
+
+      - name: Extraer ZIP en carpeta temporal
+        run: |
+          test -f vortex-ops-mejorado.zip
+          mkdir -p /tmp/vortex_src
+          unzip -q vortex-ops-mejorado.zip -d /tmp/vortex_src
+          ls -la /tmp/vortex_src
+
+      - name: Localizar raíz del proyecto
+        id: root
+        run: |
+          PROJECT_DIR=$(find /tmp/vortex_src -maxdepth 3 -name "package.json" -not -path "*/node_modules/*" | head -n 1 | xargs dirname)
+          echo "Usando PROJECT_DIR=$PROJECT_DIR"
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar, compilar y sincronizar Capacitor
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: |
+          npm install
+          npm run build
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ]; then
+            npx cap init "Vortex Ops" "com.vortexops.game" --web-dir=dist
+          fi
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Compilar APK debug
+        working-directory: ${{ steps.root.outputs.dir }}/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Subir APK listo
+        uses: actions/upload-artifact@v4
+        with:
+          name: VortexOps-debug-apk
+          path: ${{ steps.root.outputs.dir }}/android/app/build/outputs/apk/debug/app-debug.apk
